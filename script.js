@@ -6,11 +6,11 @@
 
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
-  ADMIN_PASSWORD: "CHANGE_THIS_ADMIN_PASSWORD",
+  ADMIN_PASSWORD: "Admin@4476",
 
   FIREBASE: {
     projectId: "mahasangh-etawah",
-    apiKey: "PASTE_YOUR_EXISTING_FIREBASE_API_KEY_HERE"
+    apiKey: "AIzaSyBJ2hhV7EQBpMRIfxSDtn0060EC1puK2UQ"
   },
 
   adhyaksh: {
