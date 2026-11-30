@@ -997,3 +997,1102 @@ function initHome() {
     });
   }
                               }
+
+/* ---------- 6. ADMIN PANEL (admin.html) ---------- */
+
+async function loadAdmin() {
+  const collections = [
+    "news",
+    "gallery",
+    "grievances",
+    "team"
+  ];
+
+  const results = await Promise.all(
+    collections.map(async collection => {
+      try {
+        return [
+          collection,
+          await DB.list(collection),
+          null
+        ];
+      } catch (error) {
+        return [collection, [], error];
+      }
+    })
+  );
+
+  const data = {};
+
+  for (const [collection, records, error] of results) {
+    data[collection] = records;
+
+    if (error) {
+      fail(new Error(`${collection}: ${error.message}`));
+    }
+  }
+
+  const news = data.news;
+  const gallery = data.gallery;
+  const grievances = data.grievances;
+  const team = data.team;
+
+  ADMIN_STATE.team = team;
+
+
+  const empty = `
+    <p class="text-sm text-slate-500">
+      अभी कोई रिकॉर्ड उपलब्ध नहीं है।
+    </p>
+  `;
+
+
+  const deleteButton = (collection, item) => `
+    <button
+      type="button"
+      data-del="${esc(collection)}|${esc(item.id)}"
+      class="text-red-600 px-2"
+      aria-label="हटाएँ"
+    >
+      🗑
+    </button>
+  `;
+
+
+  const row = (collection, item, content) => `
+    <div class="flex gap-2 items-start border-b py-2">
+      ${content}
+      ${deleteButton(collection, item)}
+    </div>
+  `;
+
+
+  // News list
+
+  const newsList = $("#newsList");
+
+  if (newsList) {
+    newsList.innerHTML = news.map(item =>
+      row(
+        "news",
+        item,
+        `
+          <p class="flex-1 text-sm">
+            ${esc(item.text || item.title || "")}
+          </p>
+        `
+      )
+    ).join("") || empty;
+  }
+
+
+  // Gallery list
+
+  const galleryList = $("#galList");
+
+  if (galleryList) {
+    galleryList.innerHTML = gallery.map(item =>
+      row(
+        "gallery",
+        item,
+        `
+          ${imgTag(
+            item.url || item.photo,
+            "w-14 h-14 rounded object-cover",
+            item.caption || "गैलरी फोटो"
+          )}
+
+          <p class="flex-1 text-sm">
+            ${esc(item.caption || "")}
+          </p>
+        `
+      )
+    ).join("") || empty;
+  }
+
+
+  // Grievances list
+
+  const grievanceList = $("#gList");
+
+  if (grievanceList) {
+    grievanceList.innerHTML = grievances.map(item => {
+
+      // Purane aur naye form dono ke field names support hote hain.
+
+      const name =
+        item.employeeName ||
+        item.name ||
+        item.fullName ||
+        "—";
+
+      const father =
+        item.fatherName ||
+        item.father ||
+        "";
+
+      const department =
+        item.department ||
+        item.dept ||
+        "";
+
+      const tehsil = item.tehsil || "";
+      const block = item.block || "";
+
+      const designation =
+        item.designation ||
+        "";
+
+      const issue =
+        item.issue ||
+        item.issueType ||
+        item.problem ||
+        "";
+
+      const mobile =
+        item.mobile ||
+        item.phone ||
+        "";
+
+      const application =
+        item.application ||
+        item.applicationName ||
+        "";
+
+      const location = [
+        department,
+        tehsil,
+        block
+      ].filter(Boolean).join(" • ");
+
+      const details = [
+        father && `पिता: ${father}`,
+        designation && `पद: ${designation}`,
+        location
+      ].filter(Boolean).join(" • ");
+
+
+      return row(
+        "grievances",
+        item,
+        `
+          <div class="flex-1 text-sm min-w-0">
+
+            <b>${esc(name)}</b>
+
+            ${
+              details
+                ? `<p class="text-slate-600">${esc(details)}</p>`
+                : ""
+            }
+
+            ${
+              mobile
+                ? `
+                  <p>
+                    📞
+                    <a
+                      class="text-blue-700"
+                      href="tel:${esc(mobile)}"
+                    >
+                      ${esc(mobile)}
+                    </a>
+                  </p>
+                `
+                : ""
+            }
+
+            <p class="mt-1 bg-slate-50 p-2 rounded">
+              ${esc(issue)}
+            </p>
+
+            ${
+              application
+                ? `
+                  <p class="mt-1 text-xs text-slate-600">
+                    संलग्नक का नाम: ${esc(application)}
+                  </p>
+                `
+                : ""
+            }
+
+            <p class="text-xs text-slate-500 mt-1">
+              ${formatDate(item.ts || item.createdAt)}
+            </p>
+
+          </div>
+        `
+      );
+
+    }).join("") || empty;
+  }
+
+
+  // Team list
+
+  const teamList = $("#teamList");
+
+  if (teamList) {
+    teamList.innerHTML = team.map(item =>
+      row(
+        "team",
+        item,
+        `
+          ${imgTag(
+            item.photo,
+            "w-14 h-14 rounded-full object-cover",
+            item.name
+          )}
+
+          <div class="flex-1 text-sm">
+
+            <b>${esc(item.name)}</b>
+
+            <br>
+
+            <span class="text-orange-600">
+              ${esc(item.role)}
+            </span>
+
+          </div>
+
+          <button
+            type="button"
+            data-edit="${esc(item.id)}"
+            class="px-2"
+            aria-label="बदलें"
+          >
+            ✏️
+          </button>
+        `
+      )
+    ).join("") ||
+
+    `
+      <button
+        id="seed"
+        type="button"
+        class="btn-ghost text-sm text-blue-800"
+      >
+        ⬇ डिफ़ॉल्ट पदाधिकारी लोड करें
+      </button>
+    `;
+  }
+
+
+  // Grievances count
+
+  const grievanceCount = $("#gCount");
+
+  if (grievanceCount) {
+    grievanceCount.textContent = String(grievances.length);
+  }
+}
+
+
+
+/* ---------- 7. SITE SETTINGS ---------- */
+
+async function fillSite() {
+  const form = $("#siteForm");
+
+  if (!form) return;
+
+  try {
+    const site = await getSite();
+
+    setFormValue(form, "name", site.name || "");
+    setFormValue(form, "title", site.title || "");
+    setFormValue(form, "msg", site.msg || "");
+
+    const photoPreview = $("#photoPrev");
+    const logoPreview = $("#logoPrev");
+    const teamPreview = $("#tPrev");
+
+    if (photoPreview) {
+      photoPreview.src = site.photo || PH;
+    }
+
+    if (logoPreview) {
+      logoPreview.src = site.logo || "images/logo.png";
+    }
+
+    if (teamPreview) {
+      teamPreview.src = PH;
+    }
+
+  } catch (error) {
+    fail(error);
+  }
+}
+
+
+
+/* ---------- 8. ADMIN LOGIN ---------- */
+
+function initAdmin() {
+
+  const login = $("#login");
+  const loginForm = $("#loginForm");
+  const passwordInput = $("#pw");
+  const panel = $("#panel");
+  const logoutButton = $("#logout");
+  const warning = $("#warn");
+
+
+  if (!login || !loginForm || !passwordInput || !panel) {
+    fail(
+      new Error(
+        "Admin HTML mein login/loginForm/pw/panel ID nahi mile. Admin HTML ke IDs na badlein."
+      )
+    );
+
+    return;
+  }
+
+
+  const isLoggedIn = () =>
+    sessionStorage.getItem("adm") === "1";
+
+
+  const showPanel = async () => {
+    const loggedIn = isLoggedIn();
+
+    login.classList.toggle("hidden", loggedIn);
+    panel.classList.toggle("hidden", !loggedIn);
+
+    if (loggedIn) {
+      await Promise.allSettled([
+        loadAdmin(),
+        fillSite()
+      ]);
+    }
+  };
+
+
+  // Login
+
+  loginForm.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const entered = String(passwordInput.value || "");
+
+    if (
+      !CONFIG.ADMIN_PASSWORD ||
+      CONFIG.ADMIN_PASSWORD === "CHANGE_THIS_ADMIN_PASSWORD"
+    ) {
+      toast(
+        "पहले script.js में अपना नया admin password सेट करें।"
+      );
+
+      return;
+    }
+
+
+    if (entered === CONFIG.ADMIN_PASSWORD) {
+
+      sessionStorage.setItem("adm", "1");
+      passwordInput.value = "";
+
+      await showPanel();
+
+      toast("✅ Admin login सफल");
+
+    } else {
+
+      toast("❌ गलत पासवर्ड");
+
+      passwordInput.focus();
+    }
+  });
+
+
+  // Logout
+
+  if (logoutButton) {
+    logoutButton.addEventListener("click", async () => {
+
+      sessionStorage.removeItem("adm");
+
+      await showPanel();
+
+    });
+  }
+
+
+  if (warning) {
+    warning.classList.toggle("hidden", USE_FIREBASE);
+  }
+
+
+
+  /* ---------- NEWS FORM ---------- */
+
+  const newsForm = $("#newsForm");
+
+  if (newsForm) {
+
+    newsForm.addEventListener("submit", async event => {
+
+      event.preventDefault();
+
+      const button = newsForm.querySelector(
+        'button[type="submit"], button'
+      );
+
+      if (button) {
+        button.disabled = true;
+      }
+
+      try {
+
+        const text = formValue(newsForm, "text").trim();
+
+        if (!text) {
+          throw new Error("समाचार लिखें।");
+        }
+
+        await DB.add("news", { text });
+
+        newsForm.reset();
+
+        toast("✅ समाचार जुड़ गया");
+
+        await loadAdmin();
+
+      } catch (error) {
+
+        fail(error);
+
+      } finally {
+
+        if (button) button.disabled = false;
+
+      }
+    });
+  }
+
+
+
+  /* ---------- GALLERY UPLOAD ---------- */
+
+  const galleryForm = $("#galForm");
+
+  if (galleryForm) {
+
+    galleryForm.addEventListener("submit", async event => {
+
+      event.preventDefault();
+
+      const fileInput = $("#gFile");
+
+      const files = fileInput
+        ? Array.from(fileInput.files || [])
+        : [];
+
+      const caption = formValue(
+        galleryForm,
+        "caption"
+      ).trim();
+
+      const button = galleryForm.querySelector(
+        'button[type="submit"], button'
+      );
+
+
+      if (!files.length) {
+        toast("पहले गैलरी की फोटो चुनें।");
+        return;
+      }
+
+      if (button) button.disabled = true;
+
+
+      try {
+
+        for (let index = 0; index < files.length; index++) {
+
+          if (button) {
+            button.textContent =
+              `अपलोड हो रही है ${index + 1}/${files.length}…`;
+          }
+
+          const url = await readImage(
+            files[index],
+            800,
+            "image/jpeg",
+            0.72
+          );
+
+          await DB.add("gallery", {
+            url,
+            caption
+          });
+        }
+
+
+        galleryForm.reset();
+
+        toast(`✅ ${files.length} फोटो जुड़ गईं`);
+
+        await loadAdmin();
+
+      } catch (error) {
+
+        fail(error);
+
+      } finally {
+
+        if (button) {
+          button.disabled = false;
+          button.textContent = "फोटो जोड़ें";
+        }
+
+      }
+    });
+  }
+
+
+
+  /* ---------- DELETE RECORD ---------- */
+
+  document.addEventListener("click", async event => {
+
+    const button = event.target.closest("[data-del]");
+
+    if (!button || !isLoggedIn()) return;
+
+    if (
+      !window.confirm(
+        "क्या आप इस रिकॉर्ड को हटाना चाहते हैं?"
+      )
+    ) {
+      return;
+    }
+
+
+    const [collection, ...idParts] =
+      button.dataset.del.split("|");
+
+    const id = idParts.join("|");
+
+    if (!id) {
+      return toast("रिकॉर्ड ID नहीं मिली।");
+    }
+
+    button.disabled = true;
+
+
+    try {
+
+      await DB.del(collection, id);
+
+      toast("✅ रिकॉर्ड हट गया");
+
+      await loadAdmin();
+
+    } catch (error) {
+
+      button.disabled = false;
+
+      fail(error);
+
+    }
+
+  });
+
+
+
+  /* ---------- GRIEVANCES CSV EXPORT ---------- */
+
+  const csvButton = $("#csv");
+
+  if (csvButton) {
+
+    csvButton.addEventListener("click", async () => {
+
+      try {
+
+        const records = await DB.list("grievances");
+
+        const headers = [
+          "employeeName",
+          "name",
+          "fatherName",
+          "department",
+          "dept",
+          "tehsil",
+          "block",
+          "designation",
+          "issueType",
+          "issue",
+          "mobile",
+          "application",
+          "ts"
+        ];
+
+
+        const quote = value =>
+          `"${String(value ?? "").replace(/"/g, '""')}"`;
+
+
+        const rows = [
+          headers,
+
+          ...records.map(item =>
+            headers.map(key => {
+
+              if (key === "ts") {
+                return formatDate(item.ts || item.createdAt);
+              }
+
+              return item[key] ?? "";
+
+            })
+          )
+        ];
+
+
+        const csv =
+          "\ufeff" +
+          rows.map(row =>
+            row.map(quote).join(",")
+          ).join("\r\n");
+
+
+        const blobUrl = URL.createObjectURL(
+          new Blob(
+            [csv],
+            { type: "text/csv;charset=utf-8" }
+          )
+        );
+
+
+        const link = document.createElement("a");
+
+        link.href = blobUrl;
+        link.download = "grievances.csv";
+
+        document.body.appendChild(link);
+
+        link.click();
+
+        link.remove();
+
+        URL.revokeObjectURL(blobUrl);
+
+      } catch (error) {
+
+        fail(error);
+
+      }
+
+    });
+  }
+
+
+
+  /* ---------- LOGO / PHOTO PICKERS ---------- */
+
+  const bindPhotoPicker = (
+    fileSelector,
+    previewSelector,
+    stateKey,
+    max,
+    type
+  ) => {
+
+    const input = $(fileSelector);
+
+    if (!input) return;
+
+    input.addEventListener("change", async event => {
+
+      const file =
+        event.target.files &&
+        event.target.files[0];
+
+      if (!file) return;
+
+
+      try {
+
+        ADMIN_STATE.pending[stateKey] = await readImage(
+          file,
+          max,
+          type,
+          0.78
+        );
+
+        const preview = $(previewSelector);
+
+        if (preview) {
+          preview.src = ADMIN_STATE.pending[stateKey];
+        }
+
+      } catch (error) {
+
+        fail(error);
+
+      }
+
+    });
+  };
+
+
+  bindPhotoPicker(
+    "#logoFile",
+    "#logoPrev",
+    "logo",
+    300,
+    "image/png"
+  );
+
+  bindPhotoPicker(
+    "#photoFile",
+    "#photoPrev",
+    "photo",
+    500,
+    "image/jpeg"
+  );
+
+  bindPhotoPicker(
+    "#tFile",
+    "#tPrev",
+    "tphoto",
+    400,
+    "image/jpeg"
+  );
+
+
+
+  /* ---------- SAVE SITE SETTINGS ---------- */
+
+  const siteForm = $("#siteForm");
+
+  if (siteForm) {
+
+    siteForm.addEventListener("submit", async event => {
+
+      event.preventDefault();
+
+      const data = {
+        name: formValue(siteForm, "name").trim(),
+        title: formValue(siteForm, "title").trim(),
+        msg: formValue(siteForm, "msg").trim()
+      };
+
+      if (ADMIN_STATE.pending.logo) {
+        data.logo = ADMIN_STATE.pending.logo;
+      }
+
+      if (ADMIN_STATE.pending.photo) {
+        data.photo = ADMIN_STATE.pending.photo;
+      }
+
+
+      const button = siteForm.querySelector(
+        'button[type="submit"], button'
+      );
+
+      if (button) button.disabled = true;
+
+
+      try {
+
+        await DB.set(
+          "settings",
+          "site",
+          data
+        );
+
+        ADMIN_STATE.pending.logo = null;
+        ADMIN_STATE.pending.photo = null;
+
+        toast("✅ वेबसाइट की जानकारी सेव हो गई");
+
+        await loadSite();
+
+      } catch (error) {
+
+        fail(error);
+
+      } finally {
+
+        if (button) button.disabled = false;
+
+      }
+    });
+  }
+
+
+
+  /* ---------- TEAM ADD / EDIT ---------- */
+
+  const teamForm = $("#teamForm");
+  const teamButton = $("#tBtn");
+  const cancelButton = $("#tCancel");
+
+
+  const resetTeamForm = () => {
+
+    ADMIN_STATE.editId = null;
+    ADMIN_STATE.pending.tphoto = null;
+
+    if (teamForm) {
+      teamForm.reset();
+    }
+
+    const preview = $("#tPrev");
+
+    if (preview) {
+      preview.src = PH;
+    }
+
+    if (teamButton) {
+      teamButton.textContent = "पदाधिकारी जोड़ें";
+    }
+
+    if (cancelButton) {
+      cancelButton.classList.add("hidden");
+    }
+  };
+
+
+  if (teamForm) {
+
+    teamForm.addEventListener("submit", async event => {
+
+      event.preventDefault();
+
+      const data = {
+        name: formValue(teamForm, "name").trim(),
+        role: formValue(teamForm, "role").trim()
+      };
+
+
+      if (!data.name || !data.role) {
+        toast("पदाधिकारी का नाम और पद दोनों भरें।");
+        return;
+      }
+
+
+      if (ADMIN_STATE.pending.tphoto) {
+        data.photo = ADMIN_STATE.pending.tphoto;
+      }
+
+      if (teamButton) teamButton.disabled = true;
+
+
+      try {
+
+        if (ADMIN_STATE.editId) {
+
+          await DB.set(
+            "team",
+            ADMIN_STATE.editId,
+            data
+          );
+
+          toast("✅ पदाधिकारी की जानकारी अपडेट हो गई");
+
+        } else {
+
+          data.photo = data.photo || "";
+          data.ord = Date.now();
+
+          await DB.add("team", data);
+
+          toast("✅ पदाधिकारी जुड़ गया");
+
+        }
+
+
+        resetTeamForm();
+
+        await loadAdmin();
+        await loadTeam();
+
+      } catch (error) {
+
+        fail(error);
+
+      } finally {
+
+        if (teamButton) {
+          teamButton.disabled = false;
+        }
+
+      }
+    });
+  }
+
+
+  if (cancelButton) {
+    cancelButton.addEventListener(
+      "click",
+      resetTeamForm
+    );
+  }
+
+
+
+  /* ---------- TEAM EDIT BUTTON / DEFAULT TEAM ---------- */
+
+  document.addEventListener("click", async event => {
+
+    if (!isLoggedIn()) return;
+
+    const editButton = event.target.closest("[data-edit]");
+
+
+    if (editButton) {
+
+      const member = ADMIN_STATE.team.find(
+        item => item.id === editButton.dataset.edit
+      );
+
+      if (!member || !teamForm) return;
+
+
+      ADMIN_STATE.editId = member.id;
+      ADMIN_STATE.pending.tphoto = null;
+
+      const teamFile = $("#tFile");
+
+      if (teamFile) {
+        teamFile.value = "";
+      }
+
+
+      setFormValue(
+        teamForm,
+        "name",
+        member.name || ""
+      );
+
+      setFormValue(
+        teamForm,
+        "role",
+        member.role || ""
+      );
+
+
+      const preview = $("#tPrev");
+
+      if (preview) {
+        preview.src = member.photo || PH;
+      }
+
+      if (teamButton) {
+        teamButton.textContent = "अपडेट करें";
+      }
+
+      if (cancelButton) {
+        cancelButton.classList.remove("hidden");
+      }
+
+      teamForm.scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+      });
+
+      return;
+    }
+
+
+
+    // Default team sirf tab add hogi jab database mein team khaali ho.
+
+    if (event.target.closest("#seed")) {
+
+      const seedButton = event.target.closest("#seed");
+
+      if (!seedButton) return;
+
+      seedButton.disabled = true;
+
+
+      try {
+
+        const existing = await DB.list("team");
+
+        if (existing.length) {
+
+          toast(
+            "पहले से पदाधिकारी रिकॉर्ड मौजूद हैं; डिफ़ॉल्ट रिकॉर्ड नहीं जोड़े गए।"
+          );
+
+        } else {
+
+          for (const [index, member] of CONFIG.team.entries()) {
+
+            await DB.add("team", {
+              ...member,
+              ord: index + 1
+            });
+
+          }
+
+          toast("✅ डिफ़ॉल्ट पदाधिकारी जुड़ गए");
+
+          await loadAdmin();
+          await loadTeam();
+
+        }
+
+      } catch (error) {
+
+        seedButton.disabled = false;
+
+        fail(error);
+
+      }
+    }
+
+  });
+
+
+
+  // Firebase status
+
+  if (!USE_FIREBASE) {
+    toast(
+      "Firebase API key सेट नहीं है; अभी केवल इस browser का LocalStorage इस्तेमाल होगा।"
+    );
+  }
+
+
+  void showPanel();
+}
+
+
+
+/* ---------- 9. START WEBSITE ---------- */
+
+function startWebsite() {
+
+  const page = document.body?.dataset?.page;
+
+  if (page === "admin") {
+    initAdmin();
+  } else {
+    initHome();
+  }
+
+}
+
+
+if (document.readyState === "loading") {
+
+  document.addEventListener(
+    "DOMContentLoaded",
+    startWebsite,
+    { once: true }
+  );
+
+} else {
+
+  startWebsite();
+
+}
