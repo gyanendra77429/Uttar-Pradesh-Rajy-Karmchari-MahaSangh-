@@ -505,3 +505,495 @@ const DB = {
   }
 
 };
+
+/* ---------- 4. PHOTO HELPERS ---------- */
+
+function readImage(
+  file,
+  maxDimension,
+  outputType = "image/jpeg",
+  quality = 0.78
+) {
+  return new Promise((resolve, reject) => {
+    if (!file) {
+      return reject(new Error("फोटो फाइल नहीं मिली।"));
+    }
+
+    if (!file.type || !file.type.startsWith("image/")) {
+      return reject(
+        new Error("कृपया JPG, PNG या WEBP फोटो चुनें।")
+      );
+    }
+
+    const reader = new FileReader();
+
+    reader.onerror = () => {
+      reject(new Error("फोटो पढ़ी नहीं जा सकी।"));
+    };
+
+    reader.onload = () => {
+      const image = new Image();
+
+      image.onerror = () => {
+        reject(new Error("फोटो खुल नहीं सकी।"));
+      };
+
+      image.onload = () => {
+        const scale = Math.min(
+          1,
+          maxDimension / Math.max(image.width, image.height)
+        );
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = Math.max(
+          1,
+          Math.round(image.width * scale)
+        );
+
+        canvas.height = Math.max(
+          1,
+          Math.round(image.height * scale)
+        );
+
+        const context = canvas.getContext("2d");
+
+        if (!context) {
+          return reject(
+            new Error("फोटो प्रोसेस नहीं हो सकी।")
+          );
+        }
+
+        if (outputType === "image/jpeg") {
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        context.drawImage(
+          image,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+
+        try {
+          const dataUrl = canvas.toDataURL(
+            outputType,
+            quality
+          );
+
+          if (dataUrl.length > 700000) {
+            return reject(
+              new Error("फोटो बहुत बड़ी है। छोटी/कम रिज़ॉल्यूशन वाली फोटो चुनें।")
+            );
+          }
+
+          resolve(dataUrl);
+
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      image.src = String(reader.result || "");
+    };
+
+    reader.readAsDataURL(file);
+  });
+}
+
+
+// Logo + Adhyaksh ki jaankari
+async function getSite() {
+  const site = { ...CONFIG.adhyaksh };
+
+  const saved = await DB.get("settings", "site");
+
+  for (const [key, value] of Object.entries(saved || {})) {
+    if (
+      key !== "id" &&
+      value !== undefined &&
+      value !== null &&
+      value !== ""
+    ) {
+      site[key] = value;
+    }
+  }
+
+  return site;
+}
+
+
+const ADMIN_STATE = {
+  team: [],
+  pending: {},
+  editId: null
+};
+
+
+/* ---------- 5. PUBLIC HOME PAGE (index.html) ---------- */
+
+async function loadSite() {
+  try {
+    const site = await getSite();
+
+    const photo = $("#hPhoto");
+    const name = $("#hName");
+    const title = $("#hTitle");
+    const message = $("#hMsg");
+    const logo = $("#logo");
+
+    if (photo) photo.src = site.photo || PH;
+
+    if (name) {
+      name.textContent = site.name || CONFIG.adhyaksh.name;
+    }
+
+    if (title) {
+      title.textContent =
+        `${site.title || CONFIG.adhyaksh.title} – उ.प्र. राज्य कर्मचारी महासंघ, इटावा`;
+    }
+
+    if (message) {
+      message.textContent = site.msg || CONFIG.adhyaksh.msg;
+    }
+
+    if (logo && site.logo) {
+      logo.src = site.logo;
+    }
+
+  } catch (error) {
+    fail(error);
+  }
+}
+
+
+async function loadTeam() {
+  const container = $("#teamGrid");
+
+  if (!container) return;
+
+  try {
+    const records = await DB.list("team");
+    const members = records.length ? records : CONFIG.team;
+
+    container.innerHTML = members.map(member => `
+      <div class="card p-3 text-center">
+        ${imgTag(
+          member.photo,
+          "w-24 h-24 sm:w-28 sm:h-28 mx-auto rounded-full object-cover",
+          member.name
+        )}
+
+        <h3 class="mt-2 font-bold text-sm sm:text-base">
+          ${esc(member.name)}
+        </h3>
+
+        <p class="text-xs sm:text-sm text-orange-600 font-semibold">
+          ${esc(member.role)}
+        </p>
+      </div>
+    `).join("");
+
+  } catch (error) {
+    container.innerHTML = CONFIG.team.map(member => `
+      <div class="card p-3 text-center">
+        ${imgTag(
+          member.photo,
+          "w-24 h-24 mx-auto rounded-full object-cover",
+          member.name
+        )}
+
+        <h3 class="mt-2 font-bold">
+          ${esc(member.name)}
+        </h3>
+
+        <p>${esc(member.role)}</p>
+      </div>
+    `).join("");
+
+    fail(error);
+  }
+}
+
+
+async function loadNews() {
+  const ticker = $("#ticker");
+
+  if (!ticker) return;
+
+  try {
+    const records = await DB.list("news");
+    const news = records.length ? records : CONFIG.defaultNews;
+
+    ticker.innerHTML = news.map(item => `
+      <span class="mx-8">
+        📢 ${esc(item.text || item.title || "")}
+      </span>
+    `).join("");
+
+  } catch (error) {
+    ticker.innerHTML = CONFIG.defaultNews.map(item => `
+      <span class="mx-8">📢 ${esc(item.text)}</span>
+    `).join("");
+
+    fail(error);
+  }
+}
+
+
+async function loadGallery() {
+  const gallery = $("#galleryGrid");
+
+  if (!gallery) return;
+
+  try {
+    const records = await DB.list("gallery");
+
+    const photos = (
+      records.length
+        ? records
+        : CONFIG.defaultGallery
+    ).slice(0, 24);
+
+    gallery.innerHTML = photos.map(item => `
+      <figure class="relative overflow-hidden rounded-xl cursor-zoom-in">
+
+        ${imgTag(
+          item.url || item.photo,
+          "w-full h-36 sm:h-52 object-cover",
+          item.caption || "गैलरी फोटो"
+        )}
+
+        <figcaption class="absolute bottom-0 inset-x-0 bg-black/55 text-white text-xs p-1.5">
+          ${esc(item.caption || "")}
+        </figcaption>
+
+      </figure>
+    `).join("");
+
+  } catch (error) {
+    gallery.innerHTML = CONFIG.defaultGallery.map(item => `
+      <figure class="relative overflow-hidden rounded-xl">
+
+        ${imgTag(
+          item.url,
+          "w-full h-36 sm:h-52 object-cover",
+          item.caption
+        )}
+
+        <figcaption class="absolute bottom-0 inset-x-0 bg-black/55 text-white text-xs p-1.5">
+          ${esc(item.caption)}
+        </figcaption>
+
+      </figure>
+    `).join("");
+
+    fail(error);
+  }
+}
+
+
+function initHome() {
+  const contact = CONFIG.contact;
+
+  const demandGrid = $("#demandGrid");
+
+  if (demandGrid) {
+    demandGrid.innerHTML = CONFIG.demands.map(item => `
+      <div class="card p-4 border-l-4 border-orange-500">
+
+        <div class="text-2xl">
+          ${esc(item.i)}
+        </div>
+
+        <h3 class="font-bold text-blue-900 mt-1">
+          ${esc(item.t)}
+        </h3>
+
+        <p class="text-sm text-slate-600 mt-1">
+          ${esc(item.d)}
+        </p>
+
+      </div>
+    `).join("");
+  }
+
+
+  const downloadList = $("#dlList");
+
+  if (downloadList) {
+    downloadList.innerHTML = CONFIG.downloads.map(item => `
+      <a
+        href="${esc(item.url)}"
+        target="_blank"
+        rel="noopener"
+        class="card flex items-center gap-3 p-4"
+      >
+        <span class="text-2xl">📄</span>
+
+        <span class="flex-1 font-semibold">
+          ${esc(item.t)}
+        </span>
+
+        <span class="text-blue-700 text-sm font-bold">
+          ⬇ डाउनलोड
+        </span>
+      </a>
+    `).join("");
+  }
+
+
+  const contactBox = $("#contactBox");
+
+  if (contactBox) {
+    contactBox.innerHTML =
+      `<p>📍 ${esc(contact.address)}</p>` +
+
+      contact.phones.map(phone => `
+        <p>
+          📞
+          <a
+            class="text-blue-700 font-semibold"
+            href="tel:${esc(phone)}"
+          >
+            ${esc(phone)}
+          </a>
+        </p>
+      `).join("") +
+
+      `
+        <p>
+          ✉️
+          <a
+            class="text-blue-700 font-semibold"
+            href="mailto:${esc(contact.email)}"
+          >
+            ${esc(contact.email)}
+          </a>
+        </p>
+      `;
+  }
+
+
+  const social = $("#social");
+
+  if (social) {
+    social.innerHTML = Object.entries(contact.social).map(([name, url]) => `
+      <a
+        class="btn-ghost text-sm"
+        href="${esc(url)}"
+        target="_blank"
+        rel="noopener"
+      >
+        ${esc(name)}
+      </a>
+    `).join("");
+  }
+
+
+  const year = $("#yr");
+
+  if (year) {
+    year.textContent = String(new Date().getFullYear());
+  }
+
+
+  // Har section ka data alag load hoga.
+  // Ek section fail hone par baaki sections nahi rukenge.
+
+  void loadSite();
+  void loadTeam();
+  void loadNews();
+  void loadGallery();
+
+
+  // Mobile menu
+
+  const menuButton = $("#menuBtn");
+  const nav = $("#nav");
+
+  if (menuButton && nav) {
+    menuButton.addEventListener("click", () => {
+      nav.classList.toggle("hidden");
+    });
+  }
+
+  if (nav) {
+    nav.addEventListener("click", event => {
+      if (event.target.closest("a")) {
+        nav.classList.add("hidden");
+      }
+    });
+  }
+
+
+  // Gallery lightbox
+
+  const gallery = $("#galleryGrid");
+  const lightbox = $("#lb");
+  const lightboxImage = $("#lbImg");
+
+  if (gallery && lightbox && lightboxImage) {
+    gallery.addEventListener("click", event => {
+      const image = event.target.closest("img");
+
+      if (!image) return;
+
+      lightboxImage.src = image.src;
+      lightbox.classList.remove("hidden");
+      lightbox.classList.add("flex");
+    });
+
+    lightbox.addEventListener("click", () => {
+      lightbox.classList.add("hidden");
+      lightbox.classList.remove("flex");
+    });
+  }
+
+
+  // Grievance form
+
+  const grievanceForm = $("#gform");
+
+  if (grievanceForm) {
+    grievanceForm.addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const button = $("#gBtn");
+      const data = {};
+
+      for (const [key, value] of new FormData(grievanceForm).entries()) {
+        // File object ki jagah sirf uska naam save hota hai.
+        data[key] =
+          (typeof File !== "undefined" && value instanceof File)
+            ? (value.name || "")
+            : value;
+      }
+
+      const mobile = data.mobile || "";
+
+      if (!/^[6-9]\d{9}$/.test(String(mobile))) {
+        toast("❌ सही 10 अंकों का मोबाइल नंबर डालें");
+        return;
+      }
+
+      if (button) button.disabled = true;
+
+      try {
+        await DB.add("grievances", data);
+
+        grievanceForm.reset();
+
+        toast("✅ आपकी समस्या दर्ज हो गई");
+
+      } catch (error) {
+        fail(error);
+
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+                              }
