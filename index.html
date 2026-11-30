@@ -103,23 +103,34 @@
 </section>
 
 <!-- ===== GRIEVANCE FORM ===== -->
+<!-- कर्मचारी समस्या फॉर्म -->
 <section id="form" class="bg-white py-10">
   <div class="max-w-xl mx-auto px-4">
     <h2 class="sec-title">कर्मचारी समस्या फॉर्म</h2>
-    <form id="gform" class="card p-5 space-y-3 border">
-      <input class="input" name="name" placeholder="पूरा नाम *" required>
-      <select class="input" name="dept" required>
-        <option value="">विभाग चुनें *</option>
-        <option>शिक्षा</option><option>स्वास्थ्य</option><option>राजस्व</option><option>पंचायती राज</option>
-        <option>कृषि</option><option>लोक निर्माण विभाग</option><option>विद्युत</option><option>परिवहन</option><option>अन्य</option>
+
+    <form id="gform"
+      class="card p-5 space-y-3 border"
+      enctype="multipart/form-data">
+
+      <!-- 1. विभाग का नाम -->
+      <label>1. विभाग का नाम *</label>
+      <select class="input" name="department" required>
+        <option value="">विभाग चुनें</option>
+        <option>शिक्षा</option>
+        <option>स्वास्थ्य</option>
+        <option>राजस्व</option>
+        <option>पंचायती राज</option>
+        <option>कृषि</option>
+        <option>लोक निर्माण विभाग</option>
+        <option>विद्युत</option>
+        <option>परिवहन</option>
+        <option>अन्य</option>
       </select>
-      <input class="input" name="empId" placeholder="कर्मचारी ID *" required>
-      <input class="input" name="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="मोबाइल नंबर (10 अंक) *" required>
-      <textarea class="input" name="issue" rows="4" placeholder="अपनी समस्या / माँग लिखें *" required></textarea>
-      <button id="gBtn" class="btn w-full">समस्या जमा करें</button>
-    </form>
-  </div>
-</section>
+
+      <!-- 2. कार्य क्षेत्र -->
+      <label>2. कार्य क्षेत्र का नाम *</label>
+      <input class="input" name="workArea"
+        placeholder="कार्य क्षेत्र का नाम लिखें" required>
 
 <!-- ===== CONTACT ===== -->
 <section id="contact" class="max-w-6xl mx-auto px-4 py-10">
