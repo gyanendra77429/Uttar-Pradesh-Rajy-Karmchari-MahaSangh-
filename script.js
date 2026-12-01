@@ -1,16 +1,16 @@
 /* ================================================================
    script.js — index.html aur admin.html dono ke liye
    Purane Firestore collections aur document fields ko hi use karta hai.
-   Koi collection reset/clear ya purana record delete nahi karta.
+   Authentication aur rules add kiye gaye hain; data migration/reset nahi hota.
    ================================================================ */
 
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
-  ADMIN_PASSWORD: "Admin@4476",
-
   FIREBASE: {
     projectId: "mahasangh-etawah",
-    apiKey: "AIzaSyBJ2hhV7EQBpMRIfxSDtn0060EC1puK2UQ"
+    apiKey: "AIzaSyBJ2hhV7EQBpMRIfxSDtn0060EC1puK2UQ",
+    // Firebase Authentication mein banaye gaye admin user ka UID.
+    adminUid: "fDpvZUJyAlPN5ZlSpYpBH9nXd7e2"
   },
 
   adhyaksh: {
@@ -160,6 +160,124 @@ const USE_FIREBASE = Boolean(
 const FIRESTORE_BASE = USE_FIREBASE
   ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FB.projectId)}/databases/(default)/documents`
   : "";
+
+/* ---------- 3A. FIREBASE AUTHENTICATION ---------- */
+// ID token Firestore ko bheja jata hai. Refresh token sirf is tab ke
+// sessionStorage mein rehta hai; password kabhi store nahi hota.
+const AUTH_SESSION_KEY = "mahasangh_admin_auth_v1";
+const IDENTITY_TOOLKIT_URL = "https://identitytoolkit.googleapis.com/v1";
+const SECURE_TOKEN_URL = "https://securetoken.googleapis.com/v1/token";
+
+function readAdminSession() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY) || "null");
+    if (!session || session.uid !== FB.adminUid || !session.refreshToken) return null;
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+function clearAdminSession() {
+  sessionStorage.removeItem(AUTH_SESSION_KEY);
+}
+
+async function authRequest(url, options = {}) {
+  const response = await fetch(url, options);
+  const raw = await response.text();
+  let payload = {};
+  if (raw) {
+    try { payload = JSON.parse(raw); }
+    catch { payload = { rawText: raw }; }
+  }
+  if (!response.ok) {
+    const code = payload?.error?.message || payload.rawText || `HTTP ${response.status}`;
+    const friendly = {
+      INVALID_LOGIN_CREDENTIALS: "ईमेल या पासवर्ड सही नहीं है।",
+      EMAIL_NOT_FOUND: "यह ईमेल Firebase Authentication में नहीं मिला।",
+      INVALID_PASSWORD: "पासवर्ड सही नहीं है।",
+      USER_DISABLED: "यह Firebase user बंद (disabled) है।",
+      TOO_MANY_ATTEMPTS_TRY_LATER: "बहुत बार कोशिश हुई है। कुछ समय बाद फिर प्रयास करें।",
+      TOKEN_EXPIRED: "लॉगिन समाप्त हो गया है। दोबारा लॉगिन करें।"
+    };
+    throw new Error(friendly[code] || `Firebase Authentication: ${code}`);
+  }
+  return payload;
+}
+
+async function signInAdmin(email, password) {
+  if (!USE_FIREBASE) throw new Error("Firebase configuration उपलब्ध नहीं है।");
+  const result = await authRequest(
+    `${IDENTITY_TOOLKIT_URL}/accounts:signInWithPassword?key=${encodeURIComponent(FB.apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true })
+    }
+  );
+
+  // Sirf UID allowlist mein maujood account hi admin ban sakta hai.
+  if (result.localId !== FB.adminUid) {
+    clearAdminSession();
+    throw new Error("इस Firebase account को Admin की अनुमति नहीं है।");
+  }
+  if (!result.idToken || !result.refreshToken) {
+    throw new Error("Firebase ने login token नहीं लौटाया।");
+  }
+
+  sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify({
+    uid: result.localId,
+    idToken: result.idToken,
+    refreshToken: result.refreshToken,
+    expiresAt: Date.now() + (Number(result.expiresIn) || 3600) * 1000 - 60000
+  }));
+}
+
+async function getAdminIdToken() {
+  if (!USE_FIREBASE) throw new Error("Firebase उपलब्ध नहीं है; Admin actions बंद हैं।");
+  const session = readAdminSession();
+  if (!session) throw new Error("Admin session नहीं मिला। दोबारा लॉगिन करें।");
+  if (session.idToken && Number(session.expiresAt) > Date.now()) {
+    return session.idToken;
+  }
+
+  try {
+    const refreshed = await authRequest(
+      `${SECURE_TOKEN_URL}?key=${encodeURIComponent(FB.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: session.refreshToken
+        }).toString()
+      }
+    );
+
+    const uid = refreshed.user_id || session.uid;
+    const idToken = refreshed.id_token || refreshed.access_token;
+    if (uid !== FB.adminUid || !idToken) {
+      clearAdminSession();
+      throw new Error("Admin session verify नहीं हो सका। दोबारा लॉगिन करें।");
+    }
+
+    sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify({
+      uid,
+      idToken,
+      refreshToken: refreshed.refresh_token || session.refreshToken,
+      expiresAt: Date.now() + (Number(refreshed.expires_in) || 3600) * 1000 - 60000
+    }));
+    return idToken;
+  } catch (error) {
+    clearAdminSession();
+    throw error;
+  }
+}
+
+async function adminAuthHeaders() {
+  const idToken = await getAdminIdToken();
+  return { Authorization: `Bearer ${idToken}` };
+}
 
 const ALLOWED_COLLECTIONS = new Set([
   "news",
@@ -347,163 +465,98 @@ function localRead(collection) {
 const DB = {
 
   async list(collection) {
-    if (!USE_FIREBASE) {
-      return localRead(collection);
-    }
+    if (collection === "grievances") await getAdminIdToken();
+    if (!USE_FIREBASE) return localRead(collection);
 
     const path = collectionPath(collection);
+    const headers = collection === "grievances" ? await adminAuthHeaders() : {};
     let nextPageToken = "";
     const records = [];
 
     do {
       const params = { pageSize: "300" };
-
-      if (nextPageToken) {
-        params.pageToken = nextPageToken;
-      }
-
-      const data = await firestoreRequest(
-        firestoreUrl(path, params)
-      );
-
-      for (const doc of data.documents || []) {
-        records.push(firestoreDocument(doc));
-      }
-
+      if (nextPageToken) params.pageToken = nextPageToken;
+      const data = await firestoreRequest(firestoreUrl(path, params), { headers });
+      for (const doc of data.documents || []) records.push(firestoreDocument(doc));
       nextPageToken = data.nextPageToken || "";
-
     } while (nextPageToken);
 
     records.sort((a, b) => {
-      if (collection === "team") {
-        return safeNumber(a.ord) - safeNumber(b.ord);
-      }
-
+      if (collection === "team") return safeNumber(a.ord) - safeNumber(b.ord);
       return safeNumber(b.ts) - safeNumber(a.ts);
     });
-
     return records;
   },
 
-
   async add(collection, object) {
+    // Public users ko sirf grievance create karne diya gaya hai.
+    if (collection !== "grievances") await getAdminIdToken();
     const data = { ...(object || {}) };
-
-    if (data.ts === undefined || data.ts === null || data.ts === "") {
-      data.ts = Date.now();
-    }
+    if (data.ts === undefined || data.ts === null || data.ts === "") data.ts = Date.now();
 
     if (USE_FIREBASE) {
-      const path = collectionPath(collection);
-      const url = firestoreUrl(path);
-
-      await firestoreRequest(url, {
+      const headers = { "Content-Type": "application/json" };
+      if (collection !== "grievances") Object.assign(headers, await adminAuthHeaders());
+      await firestoreRequest(firestoreUrl(collectionPath(collection)), {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
+        headers,
         body: JSON.stringify(toFirestoreDocument(data))
       });
-
       return;
     }
 
+    if (collection !== "grievances") throw new Error("Firebase connected nahi hai; admin write roka gaya.");
     const records = localRead(collection);
-
-    records.push({
-      id: "i" + Date.now() + Math.random().toString(36).slice(2, 7),
-      ...data
-    });
-
+    records.push({ id: "i" + Date.now() + Math.random().toString(36).slice(2, 7), ...data });
     localStorage.setItem(collection, JSON.stringify(records));
   },
 
-
   async get(collection, id) {
+    if (!(collection === "settings" && id === "site")) await getAdminIdToken();
     if (USE_FIREBASE) {
-      const path =
-        `${collectionPath(collection)}/${encodeURIComponent(id)}`;
-
+      const path = `${collectionPath(collection)}/${encodeURIComponent(id)}`;
       try {
         const data = await firestoreRequest(firestoreUrl(path));
-
-        return data.fields
-          ? firestoreDocument(data)
-          : {};
-
+        return data.fields ? firestoreDocument(data) : {};
       } catch (error) {
-        if (
-          error.status === 404 ||
-          /NOT_FOUND|404|not found/i.test(error.message || "")
-        ) {
-          return {};
-        }
-
+        if (error.status === 404 || /NOT_FOUND|404|not found/i.test(error.message || "")) return {};
         throw error;
       }
     }
-
     return localRead(collection).find(item => item.id === id) || {};
   },
 
-
   async set(collection, id, object) {
+    await getAdminIdToken();
     const data = { ...(object || {}) };
-
     if (USE_FIREBASE) {
-      const path =
-        `${collectionPath(collection)}/${encodeURIComponent(id)}`;
-
-      const params = new URLSearchParams({
-        key: FB.apiKey
-      });
-
+      const path = `${collectionPath(collection)}/${encodeURIComponent(id)}`;
+      const params = new URLSearchParams({ key: FB.apiKey });
       for (const key of Object.keys(data)) {
-        if (key !== "id" && data[key] !== undefined) {
-          params.append("updateMask.fieldPaths", key);
-        }
+        if (key !== "id" && data[key] !== undefined) params.append("updateMask.fieldPaths", key);
       }
-
       await firestoreRequest(`${path}?${params.toString()}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json"
-        },
+        headers: { "Content-Type": "application/json", ...(await adminAuthHeaders()) },
         body: JSON.stringify(toFirestoreDocument(data))
       });
-
       return;
     }
-
-    const records = localRead(collection);
-    const index = records.findIndex(item => item.id === id);
-
-    if (index < 0) {
-      records.push({ id, ...data });
-    } else {
-      records[index] = { ...records[index], ...data };
-    }
-
-    localStorage.setItem(collection, JSON.stringify(records));
+    throw new Error("Firebase connected nahi hai; admin write roka gaya.");
   },
 
-
   async del(collection, id) {
+    await getAdminIdToken();
     if (USE_FIREBASE) {
-      const path =
-        `${collectionPath(collection)}/${encodeURIComponent(id)}`;
-
+      const path = `${collectionPath(collection)}/${encodeURIComponent(id)}`;
       await firestoreRequest(firestoreUrl(path), {
-        method: "DELETE"
+        method: "DELETE",
+        headers: await adminAuthHeaders()
       });
-
       return;
     }
-
-    const remaining = localRead(collection).filter(item => item.id !== id);
-    localStorage.setItem(collection, JSON.stringify(remaining));
+    throw new Error("Firebase connected nahi hai; admin delete roka gaya.");
   }
-
 };
 
 /* ---------- 4. PHOTO HELPERS ---------- */
@@ -1334,88 +1387,66 @@ function initAdmin() {
 
   const login = $("#login");
   const loginForm = $("#loginForm");
+  const emailInput = $("#email");
   const passwordInput = $("#pw");
   const panel = $("#panel");
   const logoutButton = $("#logout");
   const warning = $("#warn");
 
-
-  if (!login || !loginForm || !passwordInput || !panel) {
-    fail(
-      new Error(
-        "Admin HTML mein login/loginForm/pw/panel ID nahi mile. Admin HTML ke IDs na badlein."
-      )
-    );
-
+  if (!login || !loginForm || !emailInput || !passwordInput || !panel) {
+    fail(new Error("Admin login form ke zaroori IDs nahi mile."));
     return;
   }
 
-
-  const isLoggedIn = () =>
-    sessionStorage.getItem("adm") === "1";
-
+  const isLoggedIn = () => Boolean(readAdminSession());
 
   const showPanel = async () => {
-    const loggedIn = isLoggedIn();
+    let loggedIn = isLoggedIn();
+    if (loggedIn) {
+      try {
+        await getAdminIdToken();
+      } catch (error) {
+        clearAdminSession();
+        loggedIn = false;
+      }
+    }
 
     login.classList.toggle("hidden", loggedIn);
     panel.classList.toggle("hidden", !loggedIn);
 
     if (loggedIn) {
-      await Promise.allSettled([
-        loadAdmin(),
-        fillSite()
-      ]);
+      await Promise.allSettled([loadAdmin(), fillSite()]);
     }
   };
 
-
-  // Login
-
+  // Firebase Authentication se login; sirf configured UID admin hai.
   loginForm.addEventListener("submit", async event => {
     event.preventDefault();
+    const email = String(emailInput.value || "").trim();
+    const password = String(passwordInput.value || "");
+    const submitButton = loginForm.querySelector('button[type="submit"], button');
+    if (!email || !password) return toast("ईमेल और पासवर्ड दोनों भरें।");
+    if (submitButton) submitButton.disabled = true;
 
-    const entered = String(passwordInput.value || "");
-
-    if (
-      !CONFIG.ADMIN_PASSWORD ||
-      CONFIG.ADMIN_PASSWORD === "CHANGE_THIS_ADMIN_PASSWORD"
-    ) {
-      toast(
-        "पहले script.js में अपना नया admin password सेट करें।"
-      );
-
-      return;
-    }
-
-
-    if (entered === CONFIG.ADMIN_PASSWORD) {
-
-      sessionStorage.setItem("adm", "1");
+    try {
+      await signInAdmin(email, password);
       passwordInput.value = "";
-
       await showPanel();
-
-      toast("✅ Admin login सफल");
-
-    } else {
-
-      toast("❌ गलत पासवर्ड");
-
+      toast("✅ Firebase Admin login सफल");
+    } catch (error) {
+      clearAdminSession();
+      fail(error);
       passwordInput.focus();
+    } finally {
+      if (submitButton) submitButton.disabled = false;
     }
   });
 
-
-  // Logout
-
   if (logoutButton) {
     logoutButton.addEventListener("click", async () => {
-
-      sessionStorage.removeItem("adm");
-
+      clearAdminSession();
       await showPanel();
-
+      toast("आप लॉगआउट हो गए हैं।");
     });
   }
 
@@ -2058,7 +2089,7 @@ function initAdmin() {
 
   if (!USE_FIREBASE) {
     toast(
-      "Firebase API key सेट नहीं है; अभी केवल इस browser का LocalStorage इस्तेमाल होगा।"
+      "Firebase configuration नहीं मिली है; Admin login और database changes बंद हैं।"
     );
   }
 

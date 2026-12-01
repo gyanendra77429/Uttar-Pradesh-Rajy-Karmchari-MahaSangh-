@@ -8,7 +8,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<script src="script.js?v=5" defer></script>
+<script src="script.js?v=6" defer></script>
 </head>
 <body data-page="admin" class="bg-slate-100">
 
@@ -16,8 +16,12 @@
 <div id="login" class="min-h-screen flex items-center justify-center p-4">
   <form id="loginForm" class="card p-6 w-full max-w-sm space-y-4">
     <h1 class="text-xl font-bold text-blue-900 text-center">🔐 एडमिन लॉगिन</h1>
-    <input id="pw" type="password" class="input" placeholder="पासवर्ड" required>
-    <button class="btn w-full">लॉगिन</button>
+    <label class="block text-sm font-semibold text-slate-700" for="email">Admin Email</label>
+    <input id="email" type="email" class="input" placeholder="Firebase Admin Email" autocomplete="username" required>
+    <label class="block text-sm font-semibold text-slate-700" for="pw">Password</label>
+    <input id="pw" type="password" class="input" placeholder="Firebase account password" autocomplete="current-password" required>
+    <p class="text-xs text-slate-500">सिर्फ अधिकृत Firebase Admin account को प्रवेश मिलेगा।</p>
+    <button type="submit" class="btn w-full">लॉगिन</button>
     <a href="index.html" class="block text-center text-sm text-blue-700">← वेबसाइट पर जाएँ</a>
   </form>
 </div>
